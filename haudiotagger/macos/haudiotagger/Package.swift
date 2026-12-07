@@ -10,8 +10,8 @@ let package = Package(
     targets: [
         .binaryTarget(
             name: "haudiotaggerFFI",
-            url: "https://github.com/Hirdaya-Shrestha/haudiotagger/releases/download/v3.2.0/macos.zip",
-            checksum: "ee419e6eec5cc7fcd6974942387a084012d317db8bb9845bcc8ec517f72744a6"
+            url: "https://github.com/Hirdaya-Shrestha/haudiotagger/releases/download/v3.2.1-dev.1/macos.zip",
+            checksum: "05ed4d7d37b89e5c736c5da0780e712ebb5e18c3f37e372e0c96ccee38f3cbc5"
         ),
         .target(
             name: "haudiotagger",
