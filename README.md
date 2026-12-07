@@ -86,7 +86,7 @@ Add hAudiotagger to your `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  haudiotagger: ^3.2.0
+  haudiotagger: ^3.2.1-dev.1
 ```
 
 Or install it from the command line:
