@@ -304,7 +304,7 @@ mod tests {
     #[test]
     fn update_creates_tags_when_none_exist_mp3() {
         let path = scratch("samples/test.mp3");
-        api::clear(path.clone()).expect("Failed to clear tag.");
+        api::clear(path.clone()).expect("Could not clear tag.");
 
         let mut changes = tag_changes::TagChanges::default();
         changes.title = Some("FRESH_TITLE".to_string());
@@ -314,5 +314,121 @@ mod tests {
         let read = api::read(path.clone()).expect("Failed to read tag.");
         assert_eq!(read.title.as_deref(), Some("FRESH_TITLE"));
         assert_eq!(read.track_artist.as_deref(), Some("FRESH_ARTIST"));
+    }
+
+    // ============================================================
+    // MP4 trak.udta regression (lofty-rs#816): stale tags inside
+    // `trak.udta` must never override `moov.udta`.
+    // ============================================================
+
+    /// Returns the first direct child atom carrying `fourcc`.
+    /// `children_start` is where the atom's children begin
+    /// (8 for regular atoms, 12 for full boxes like `meta`).
+    fn find_child_atom<'a>(
+        atom: &'a [u8],
+        children_start: usize,
+        fourcc: &[u8; 4],
+    ) -> Option<&'a [u8]> {
+        let mut i = children_start;
+        while i + 8 <= atom.len() {
+            let size = u32::from_be_bytes(atom[i..i + 4].try_into().unwrap()) as usize;
+            if size < 8 || i + size > atom.len() {
+                return None;
+            }
+            if &atom[i + 4..i + 8] == fourcc {
+                return Some(&atom[i..i + size]);
+            }
+            i += size;
+        }
+        None
+    }
+
+    #[test]
+    fn mp4_trak_udta_does_not_override_moov_udta() {
+        // moov.udta.meta.ilst has only ©ART "Foo artist"; trak.udta has
+        // ©ART "Trak artist" + ©alb "Trak album" which must be ignored.
+        let tag = api::read("../test/fixtures/issue_816_trak_udta.m4a".to_string())
+            .expect("Failed to read tag.");
+        assert_eq!(tag.track_artist.as_deref(), Some("Foo artist"));
+        assert!(tag.album.is_none(), "stale trak album must not surface");
+        assert!(
+            tag.album_artist.is_none(),
+            "stale trak album artist must not surface"
+        );
+    }
+
+    #[test]
+    fn mp4_swapped_trak_udta_does_not_override_moov_values() {
+        // moov.udta has album "Correct Album" + album artist
+        // "Correct Album Artist"; trak.udta carries the same two values
+        // swapped. Unpatched lofty returns the swapped (trak) values.
+        let tag = api::read("../test/fixtures/issue_816_swapped_trak_udta.m4a".to_string())
+            .expect("Failed to read tag.");
+        assert_eq!(tag.album.as_deref(), Some("Correct Album"));
+        assert_eq!(tag.album_artist.as_deref(), Some("Correct Album Artist"));
+    }
+
+    #[test]
+    fn mp4_without_trak_udta_reads_normally() {
+        // Control: a normal M4A whose moov.udta carries the only tags.
+        let tag = api::read("../test/fixtures/m4a_no_trak_udta.m4a".to_string())
+            .expect("Failed to read tag.");
+        assert_eq!(tag.track_artist.as_deref(), Some("Foo artist"));
+        assert!(tag.album.is_none());
+    }
+
+    #[test]
+    fn mp4_write_replaces_moov_tags_without_duplicates() {
+        let path = scratch("../test/fixtures/issue_816_swapped_trak_udta.m4a");
+
+        let tag = Tag {
+            title: Some("Roundtrip Title".to_string()),
+            album: Some("Roundtrip Album".to_string()),
+            album_artist: Some("Roundtrip Artist".to_string()),
+            ..Default::default()
+        };
+        api::write(path.clone(), tag).expect("Failed to write tag.");
+
+        // Read-back must return the written moov values, never the stale
+        // trak values that unpatched lofty would let win.
+        let read = api::read(path.clone()).expect("Failed to read tag.");
+        assert_eq!(read.title.as_deref(), Some("Roundtrip Title"));
+        assert_eq!(read.album.as_deref(), Some("Roundtrip Album"));
+        assert_eq!(read.album_artist.as_deref(), Some("Roundtrip Artist"));
+
+        // moov.udta.meta.ilst must hold exactly one album-artist atom
+        // carrying the written value — no duplicates, no stale atoms.
+        let bytes = std::fs::read(&path).unwrap();
+        let moov = find_child_atom(&bytes, 0, b"moov").expect("moov atom");
+        let udta = find_child_atom(moov, 8, b"udta").expect("moov udta");
+        let meta = find_child_atom(udta, 8, b"meta").expect("meta");
+        let ilst = find_child_atom(meta, 12, b"ilst").expect("ilst");
+
+        let mut aart_count = 0;
+        let mut aart_value: Option<&[u8]> = None;
+        let mut i = 8;
+        while i + 8 <= ilst.len() {
+            let size = u32::from_be_bytes(ilst[i..i + 4].try_into().unwrap()) as usize;
+            if size < 8 || i + size > ilst.len() {
+                break;
+            }
+            if &ilst[i + 4..i + 8] == b"aART" {
+                aart_count += 1;
+                // data-atom header (8) + type (4) + locale (4) precede the text
+                aart_value = Some(&ilst[i + 24..i + size]);
+            }
+            i += size;
+        }
+        assert_eq!(
+            aart_count, 1,
+            "moov udta must contain exactly one album-artist atom"
+        );
+        assert_eq!(
+            aart_value,
+            Some(b"Roundtrip Artist".as_slice()),
+            "album-artist atom must hold the written value"
+        );
+
+        std::fs::remove_file(&path).ok();
     }
 }

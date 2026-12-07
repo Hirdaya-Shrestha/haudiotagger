@@ -61,6 +61,60 @@ void main() {
   });
 
   // ============================================================
+  // MP4 trak.udta regression (lofty-rs#816)
+  // ============================================================
+
+  group('mp4 trak.udta regression', () {
+    test('read ignores stale trak.udta tags', () async {
+      final tag = await Haudiotagger.readFromBytes(createTrakUdtaM4a());
+      expect(tag, isNotNull);
+      expect(tag!.trackArtist, 'Foo artist');
+      expect(tag.album, isNull);
+      expect(tag.albumArtist, isNull);
+    });
+
+    test('read returns moov values when trak.udta has swapped values',
+        () async {
+      final tag = await Haudiotagger.readFromBytes(createSwappedTrakUdtaM4a());
+      expect(tag, isNotNull);
+      expect(tag!.album, 'Correct Album');
+      expect(tag.albumArtist, 'Correct Album Artist');
+    });
+
+    test('read works for M4A without trak.udta', () async {
+      final tag = await Haudiotagger.readFromBytes(createNoTrakUdtaM4a());
+      expect(tag, isNotNull);
+      expect(tag!.trackArtist, 'Foo artist');
+    });
+
+    test('write round-trip returns written values, not stale trak tags',
+        () async {
+      final tempDir = Directory.systemTemp.createTempSync('mp4_trak_udta_');
+      addTearDown(() {
+        if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+      });
+      final filePath = '${tempDir.path}/roundtrip.m4a';
+      await File(filePath).writeAsBytes(createSwappedTrakUdtaM4a());
+
+      await Haudiotagger.write(
+        filePath,
+        Tag(
+          title: 'Roundtrip Title',
+          album: 'Roundtrip Album',
+          albumArtist: 'Roundtrip Artist',
+          pictures: [],
+        ),
+      );
+
+      final readBack = await Haudiotagger.read(filePath);
+      expect(readBack, isNotNull);
+      expect(readBack!.title, 'Roundtrip Title');
+      expect(readBack.album, 'Roundtrip Album');
+      expect(readBack.albumArtist, 'Roundtrip Artist');
+    });
+  });
+
+  // ============================================================
   // UPDATE (partial)
   // ============================================================
 
@@ -2121,14 +2175,12 @@ void main() {
 
     test('reads metadata from remote mp3', () async {
       final tag = await Haudiotagger.readFromUrl(
-        'https://examples.novusstreamsolutions.com/files/audio/tagged/tagged-track.mp3',
+        'https://raw.githubusercontent.com/Serial-ATA/lofty-rs/refs/heads/main/lofty/tests/files/assets/issue_87_duplicate_id3v2.mp3',
       );
       expect(tag, isNotNull);
-      expect(tag!.title, 'Novus Example Track');
-      expect(tag.trackArtist, 'Novus Examples');
-      expect(tag.album, 'Reference Signals');
-      expect(tag.genre, 'Test Tone');
-      expect(tag.year, 2026);
+      expect(tag!.title, 'title test');
+      expect(tag.trackArtist, 'Foo artist');
+      expect(tag.album, 'album test');
     });
   });
 

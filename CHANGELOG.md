@@ -1,3 +1,17 @@
+## 3.2.1-dev.1
+
+### Bug Fixes
+
+- **MP4:** stale `trak.udta` tags no longer override `moov.udta` tags on read — `Tag::get` now returns the authoritative `moov.udta` values (fixes lofty-rs#816)
+
+### Dependencies
+
+- `lofty` temporarily points at the patched fork (`fix/816-trak-udta-overrides-moov`) until an official release containing the fix is published
+
+### Tests
+
+- Rust and Dart regression tests for the trak.udta override (stale, swapped, and no-trak control fixtures), plus an MP4 write round-trip check
+
 ## 3.2.0
 
 ### Migration
